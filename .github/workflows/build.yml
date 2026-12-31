@@ -25,6 +25,16 @@ jobs:
           from pathlib import Path
           import re
 
+          wrapper = Path("android/gradle/wrapper/gradle-wrapper.properties")
+          if wrapper.exists():
+              txt = wrapper.read_text()
+              txt = re.sub(
+                  r'distributionUrl=.*',
+                  r'distributionUrl=https\://services.gradle.org/distributions/gradle-8.4-all.zip',
+                  txt,
+              )
+              wrapper.write_text(txt)
+
           settings = Path("android/settings.gradle")
           if settings.exists():
               txt = settings.read_text()

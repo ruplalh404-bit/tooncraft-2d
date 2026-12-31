@@ -14,14 +14,14 @@ import '../models/toon_models.dart';
 import '../services/storage_service.dart';
 
 class AnimStudioScreen extends StatefulWidget {
-  const AnimStudioScreen({super.key});
+  final List<CharacterRig>? savedCharacters;
+  const AnimStudioScreen({super.key, this.savedCharacters});
 
   @override
   State<AnimStudioScreen> createState() => _AnimStudioScreenState();
 }
 
 class _AnimStudioScreenState extends State<AnimStudioScreen> {
-  final StorageService _storage = StorageService();
   final GlobalKey _stageKey = GlobalKey();
   final AudioPlayer _audioPlayer = AudioPlayer();
 
@@ -48,7 +48,12 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
   }
 
   Future<void> _loadCharacters() async {
-    final chars = await _storage.loadCharacters();
+    if (widget.savedCharacters != null && widget.savedCharacters!.isNotEmpty) {
+      if (mounted) {
+        setState(() => _characters = List.from(widget.savedCharacters!));
+      }
+    }
+    final chars = await StorageService.loadCharacters();
     if (!mounted) return;
     setState(() => _characters = chars);
   }
@@ -107,31 +112,34 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
     final right = sel.copyWith(startSec: _playhead);
     setState(() {
       _layers[idx] = sel.copyWith(endSec: _playhead);
-      _layers.insert(idx + 1, SceneLayer(
-        id: const Uuid().v4(),
-        category: right.category,
-        name: right.name,
-        characterId: right.characterId,
-        mediaPath: right.mediaPath,
-        viewAngle: right.viewAngle,
-        emotion: right.emotion,
-        actionClip: right.actionClip,
-        startSec: right.startSec,
-        endSec: right.endSec,
-        x: right.x,
-        y: right.y,
-        scale: right.scale,
-        flipX: right.flipX,
-        opacity: right.opacity,
-        blur: right.blur,
-        shadowEnabled: right.shadowEnabled,
-        shadowOffsetX: right.shadowOffsetX,
-        shadowOffsetY: right.shadowOffsetY,
-        shadowOpacity: right.shadowOpacity,
-        rimLightEnabled: right.rimLightEnabled,
-        rimColorValue: right.rimColorValue,
-        rimIntensity: right.rimIntensity,
-      ));
+      _layers.insert(
+        idx + 1,
+        SceneLayer(
+          id: const Uuid().v4(),
+          category: right.category,
+          name: right.name,
+          characterId: right.characterId,
+          mediaPath: right.mediaPath,
+          viewAngle: right.viewAngle,
+          emotion: right.emotion,
+          actionClip: right.actionClip,
+          startSec: right.startSec,
+          endSec: right.endSec,
+          x: right.x,
+          y: right.y,
+          scale: right.scale,
+          flipX: right.flipX,
+          opacity: right.opacity,
+          blur: right.blur,
+          shadowEnabled: right.shadowEnabled,
+          shadowOffsetX: right.shadowOffsetX,
+          shadowOffsetY: right.shadowOffsetY,
+          shadowOpacity: right.shadowOpacity,
+          rimLightEnabled: right.rimLightEnabled,
+          rimColorValue: right.rimColorValue,
+          rimIntensity: right.rimIntensity,
+        ),
+      );
     });
   }
 
@@ -400,7 +408,6 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
       ),
       body: Column(
         children: [
-          // 16:9 Stage
           AspectRatio(
             aspectRatio: 16 / 9,
             child: RepaintBoundary(
@@ -424,8 +431,6 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
               ),
             ),
           ),
-
-          // Transport & Cut/Undo
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -452,8 +457,6 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
               ],
             ),
           ),
-
-          // Asset buttons
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -473,8 +476,6 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
               ],
             ),
           ),
-
-          // Properties
           if (sel != null)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -523,8 +524,6 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                 ],
               ),
             ),
-
-          // Timeline tracks
           Expanded(
             child: ReorderableListView.builder(
               itemCount: _layers.length,
@@ -562,3 +561,4 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
     );
   }
 }
+

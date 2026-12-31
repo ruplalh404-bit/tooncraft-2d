@@ -99,6 +99,29 @@ class CharacterRig {
   })  : mouthVariants = mouthVariants ?? List.filled(7, null),
         browVariants = browVariants ?? List.filled(7, null);
 
+  Map<ViewAngle, List<BodyPart>> get views => partsByAngle;
+
+  factory CharacterRig.createEmpty(String id, String name) {
+    List<BodyPart> defaultParts() => [
+          BodyPart(id: 'head', name: 'Head', dx: 0, dy: -65, zIndex: 5),
+          BodyPart(id: 'eyes', name: 'Eyes', dx: 0, dy: -68, zIndex: 6),
+          BodyPart(id: 'mouth', name: 'Mouth', dx: 0, dy: -52, zIndex: 7),
+          BodyPart(id: 'torso', name: 'Body', dx: 0, dy: 0, zIndex: 3),
+          BodyPart(id: 'arm_l', name: 'Left Arm', dx: -48, dy: -5, zIndex: 2),
+          BodyPart(id: 'arm_r', name: 'Right Arm', dx: 48, dy: -5, zIndex: 4),
+          BodyPart(id: 'leg_l', name: 'Left Leg', dx: -20, dy: 65, zIndex: 1),
+          BodyPart(id: 'leg_r', name: 'Right Leg', dx: 20, dy: 65, zIndex: 1),
+        ];
+
+    return CharacterRig(
+      id: id,
+      name: name,
+      partsByAngle: {
+        for (final angle in ViewAngle.values) angle: defaultParts(),
+      },
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,

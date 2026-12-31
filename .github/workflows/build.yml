@@ -19,7 +19,7 @@ jobs:
           flutter-version: '3.24.0'
           channel: 'stable'
       - run: flutter create --platforms=android --org com.taletime.tooncraft --project-name toon_craft_2d .
-      - name: Patch Android Gradle & Kotlin versions
+      - name: Patch Android Gradle, Kotlin & Permissions
         run: |
           python3 - <<'EOF'
           from pathlib import Path
@@ -50,6 +50,16 @@ jobs:
               txt = re.sub(r'targetSdk\s*=?\s*\d+', 'targetSdk = 34', txt)
               txt = re.sub(r'targetSdkVersion\s+\d+', 'targetSdkVersion 34', txt)
               app_gradle.write_text(txt)
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              txt = manifest.read_text()
+              if "READ_EXTERNAL_STORAGE" not in txt:
+                  txt = txt.replace(
+                      "<application",
+                      '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>\n    <application',
+                  )
+              manifest.write_text(txt)
           EOF
       - run: flutter pub get
       - run: flutter build apk --release

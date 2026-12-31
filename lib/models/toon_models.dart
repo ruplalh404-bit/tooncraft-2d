@@ -2,6 +2,8 @@ import 'dart:convert';
 
 enum ViewAngle { front, side, back }
 
+enum RigTestMode { none, walk, talk, wave, blink }
+
 enum AssetCategory {
   character,
   background,
@@ -50,6 +52,12 @@ class BodyPart {
     this.isLocked = false,
   });
 
+  String get label => name;
+  double get x => dx;
+  set x(double value) => dx = value;
+  double get y => dy;
+  set y(double value) => dy = value;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -64,10 +72,10 @@ class BodyPart {
 
   factory BodyPart.fromJson(Map<String, dynamic> j) => BodyPart(
         id: j['id'],
-        name: j['name'],
+        name: j['name'] ?? j['label'] ?? 'part',
         imagePath: j['imagePath'],
-        dx: (j['dx'] ?? 0).toDouble(),
-        dy: (j['dy'] ?? 0).toDouble(),
+        dx: (j['dx'] ?? j['x'] ?? 0).toDouble(),
+        dy: (j['dy'] ?? j['y'] ?? 0).toDouble(),
         scale: (j['scale'] ?? 1).toDouble(),
         rotation: (j['rotation'] ?? 0).toDouble(),
         zIndex: j['zIndex'] ?? 0,
@@ -132,7 +140,7 @@ class SceneLayer {
   final String? mediaPath;
   ViewAngle viewAngle;
   EmotionPreset emotion;
-  String actionClip; // idle, walk, talk, wave, blink
+  String actionClip;
   double startSec;
   double endSec;
   double x;

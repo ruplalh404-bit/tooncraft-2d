@@ -4,7 +4,7 @@ import '../models/toon_models.dart';
 class StorageService {
   static const String _charsKey = 'tooncraft_characters_v1';
 
-  Future<List<CharacterRig>> loadCharacters() async {
+  static Future<List<CharacterRig>> loadCharacters() async {
     final prefs = await SharedPreferences.getInstance();
     final list = prefs.getStringList(_charsKey) ?? [];
     final result = <CharacterRig>[];
@@ -16,7 +16,7 @@ class StorageService {
     return result;
   }
 
-  Future<void> saveCharacter(CharacterRig rig) async {
+  static Future<void> saveCharacter(CharacterRig rig) async {
     final prefs = await SharedPreferences.getInstance();
     final chars = await loadCharacters();
     final idx = chars.indexWhere((c) => c.id == rig.id);
@@ -31,7 +31,7 @@ class StorageService {
     );
   }
 
-  Future<void> deleteCharacter(String id) async {
+  static Future<void> deleteCharacter(String id) async {
     final prefs = await SharedPreferences.getInstance();
     final chars = await loadCharacters();
     chars.removeWhere((c) => c.id == id);
@@ -40,4 +40,9 @@ class StorageService {
       chars.map((c) => c.encode()).toList(),
     );
   }
+
+  Future<List<CharacterRig>> getCharacters() => loadCharacters();
+  Future<void> save(CharacterRig rig) => saveCharacter(rig);
+  Future<void> remove(String id) => deleteCharacter(id);
 }
+

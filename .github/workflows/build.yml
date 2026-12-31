@@ -19,6 +19,28 @@ jobs:
           flutter-version: '3.24.0'
           channel: 'stable'
       - run: flutter create --platforms=android --org com.taletime.tooncraft --project-name toon_craft_2d .
+      - name: Patch Android Gradle & Kotlin versions
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          settings = Path("android/settings.gradle")
+          if settings.exists():
+              txt = settings.read_text()
+              txt = re.sub(r'id "org\.jetbrains\.kotlin\.android" version "[^"]+"', 'id "org.jetbrains.kotlin.android" version "1.9.24"', txt)
+              txt = re.sub(r'id "com\.android\.application" version "[^"]+"', 'id "com.android.application" version "8.3.2"', txt)
+              settings.write_text(txt)
+
+          app_gradle = Path("android/app/build.gradle")
+          if app_gradle.exists():
+              txt = app_gradle.read_text()
+              txt = re.sub(r'compileSdk\s*=?\s*\d+', 'compileSdk = 34', txt)
+              txt = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 34', txt)
+              txt = re.sub(r'targetSdk\s*=?\s*\d+', 'targetSdk = 34', txt)
+              txt = re.sub(r'targetSdkVersion\s+\d+', 'targetSdkVersion 34', txt)
+              app_gradle.write_text(txt)
+          EOF
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4

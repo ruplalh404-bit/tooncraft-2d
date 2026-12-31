@@ -19,7 +19,7 @@ jobs:
           flutter-version: '3.24.0'
           channel: 'stable'
       - run: flutter create --platforms=android --org com.taletime.tooncraft --project-name toon_craft_2d .
-      - name: Patch Android Gradle, Kotlin & Permissions
+      - name: Patch Android Gradle, Kotlin, SDK 35, NDK & Permissions
         run: |
           python3 - <<'EOF'
           from pathlib import Path
@@ -45,10 +45,19 @@ jobs:
           app_gradle = Path("android/app/build.gradle")
           if app_gradle.exists():
               txt = app_gradle.read_text()
-              txt = re.sub(r'compileSdk\s*=?\s*\d+', 'compileSdk = 34', txt)
-              txt = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 34', txt)
-              txt = re.sub(r'targetSdk\s*=?\s*\d+', 'targetSdk = 34', txt)
-              txt = re.sub(r'targetSdkVersion\s+\d+', 'targetSdkVersion 34', txt)
+              txt = re.sub(r'compileSdk\s*=?\s*\d+', 'compileSdk = 35', txt)
+              txt = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 35', txt)
+              txt = re.sub(r'targetSdk\s*=?\s*\d+', 'targetSdk = 35', txt)
+              txt = re.sub(r'targetSdkVersion\s+\d+', 'targetSdkVersion 35', txt)
+              if 'ndkVersion' not in txt:
+                  txt = re.sub(
+                      r'(android\s*\{)',
+                      r'\1\n    ndkVersion = "25.1.8937393"',
+                      txt,
+                      count=1,
+                  )
+              else:
+                  txt = re.sub(r'ndkVersion\s*=?\s*"[^"]+"', 'ndkVersion = "25.1.8937393"', txt)
               app_gradle.write_text(txt)
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")

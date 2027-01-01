@@ -450,7 +450,21 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
       }
     }
     final parts = rig?.partsByAngle[layer.viewAngle] ?? [];
-    final sorted = [...parts]..sort((a, b) => a.zIndex.compareTo(b.zIndex));
+    final sorted = [...parts]
+  ..sort((a, b) {
+    int rank(String id) {
+      if (id == 'hair_back') return 0;
+      if (id == 'dupatta') return 1;
+      if (id == 'torso' || id == 'body') return 3;
+      if (id == 'head') return 5;
+      if (id == 'eyes') return 6;
+      if (id == 'mouth') return 7;
+      return 4;
+    }
+    final byZ = a.zIndex.compareTo(b.zIndex);
+    return byZ != 0 ? byZ : rank(a.id).compareTo(rank(b.id));
+  });
+    
 
     double bobY = 0;
     double bobX = 0;

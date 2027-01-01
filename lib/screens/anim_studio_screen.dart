@@ -51,13 +51,13 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
 
   List<CharacterRig> _characters = [];
   List<SceneLayer> _layers = [];
-  List<List<SceneLayer>> _undoStack = [];
+  final List<List<SceneLayer>> _undoStack = [];
   String? _selectedId;
 
-  Color _bgColor = const Color(0xFF0E3B2E);
+  final Color _bgColor = const Color(0xFF0E3B2E);
   String? _bgImagePath;
   double _playhead = 0;
-  double _durationSec = 60; // 60s (1m), 300s (5m), 1200s (20m)
+  double _durationSec = 60;
   bool _isPlaying = false;
   Timer? _timer;
 
@@ -66,8 +66,24 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
   double _camZoom = 1.0;
   double _timelineZoom = 1.0;
   String _exportQuality = '2K';
-  int _inspectorTab = 0; // 0: Transform, 1: FX, 2: Anim, 3: Camera
-  int _trackFilter = 0; // 0: All, 1: Char, 2: BG/Obj, 3: Audio
+  int _inspectorTab = 0; // 0: Move/Scale, 1: Face/Eyes, 2: Shadow/Rim, 3: Camera/BG
+  int _trackFilter = 0;
+
+  // Per-selected-layer face & FX overrides (keyed by layer.id)
+  final Map<String, int> _mouthSlot = {};
+  final Map<String, int> _browSlot = {};
+  final Map<String, bool> _eyesClosed = {};
+  final Map<String, double> _eyeBallX = {};
+  final Map<String, double> _eyeBallY = {};
+  final Map<String, bool> _eyeRoll = {};
+  final Map<String, double> _sweatOpacity = {};
+  final Map<String, double> _sweatX = {};
+  final Map<String, double> _sweatY = {};
+  final Map<String, double> _sweatScale = {};
+  final Map<String, double> _tearOpacity = {};
+  final Map<String, double> _tearX = {};
+  final Map<String, double> _tearY = {};
+  final Map<String, double> _tearScale = {};
 
   @override
   void initState() {
@@ -171,6 +187,25 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
     });
   }
 
+  Future<void> _pickFaceSlotImage(CharacterRig rig, {required bool isMouth, required int index}) async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null) return;
+    setState(() {
+      if (isMouth) {
+        while (rig.mouthVariants.length < 7) {
+          rig.mouthVariants.add(null);
+        }
+        rig.mouthVariants[index] = picked.path;
+      } else {
+        while (rig.browVariants.length < 7) {
+          rig.browVariants.add(null);
+        }
+        rig.browVariants[index] = picked.path;
+      }
+    });
+    await StorageService.saveCharacter(rig);
+  }
+
   Future<void> _addAsset(AssetCategory cat, String label) async {
     if (cat == AssetCategory.audio) {
       final res = await FilePicker.platform.pickFiles(type: FileType.audio);
@@ -245,7 +280,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/taletime_${_exportQuality}_${DateTime.now().millisecondsSinceEpoch}.png');
       await file.writeAsBytes(byteData.buffer.asUint8List());
-      await Share.shareXFiles([XFile(file.path)], text: 'Tale Time - $_exportQuality Frame');
+      await Share.shareXFiles([XFile(file.path)], text: 'Tale Time - $_exportQuality Frame (PNG)');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export error: $e')));
@@ -266,58 +301,72 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
     double bobY = 0;
     double bobX = 0;
     double tilt = 0;
-    bool hideEyes = false;
+    bool blinkClosed = false;
+    bool mouthClosedByTalk = false;
+
     if (_isPlaying) {
       final t = _playhead * 8;
       switch (layer.actionClip) {
         case 'walk':
-          bobY = math.sin(t) * 6;
-          tilt = math.cos(t) * 0.03;
+          bobY = math.sin(t) * 5;
+          tilt = math.cos(t) * 0.025;
           break;
         case 'run':
-          bobY = math.sin(t * 1.8) * 10;
-          tilt = math.cos(t * 1.8) * 0.07;
+          bobY = math.sin(t * 1.8) * 8;
+          tilt = math.cos(t * 1.8) * 0.05;
           break;
         case 'talk':
-          bobY = math.sin(t * 1.5).abs() * -3;
+          mouthClosedByTalk = math.sin(_playhead * 10) < 0;
           break;
         case 'wave':
-          tilt = math.sin(t) * 0.09;
+          tilt = math.sin(t) * 0.07;
           break;
         case 'blink':
-          hideEyes = math.sin(t * 0.5) > 0.92;
+          blinkClosed = math.sin(_playhead * 2.2) > 0.9;
           break;
         case 'jump':
-          bobY = -math.sin(t * 0.6).abs() * 26;
+          bobY = -math.sin(t * 0.6).abs() * 20;
           break;
         case 'sit':
-          bobY = 18;
+          bobY = 12;
           break;
         case 'cry':
-          bobY = math.sin(t * 2) * 2;
+          bobY = math.sin(t * 2) * 1.5;
           break;
         case 'laugh':
-          bobY = -math.sin(t * 2).abs() * 6;
+          bobY = -math.sin(t * 2).abs() * 4;
           break;
         case 'shake':
-          bobX = math.sin(t * 3) * 6;
+          bobX = math.sin(t * 3) * 4;
           break;
         case 'nod':
-          tilt = math.sin(t * 1.4) * 0.06;
+          tilt = math.sin(t * 1.4) * 0.04;
           break;
       }
     }
 
-    final mouthIdx = layer.emotion.index % (rig?.mouthVariants.length ?? 1);
-    final customMouth = (rig != null && rig.mouthVariants.isNotEmpty) ? rig.mouthVariants[mouthIdx] : null;
+    final isClosedEyes = (_eyesClosed[layer.id] ?? false) || blinkClosed;
+    final eyeRollOn = (_eyeRoll[layer.id] ?? false) && _isPlaying;
+    final ex = (_eyeBallX[layer.id] ?? 0) + (eyeRollOn ? math.cos(_playhead * 5) * 6 : 0);
+    final ey = (_eyeBallY[layer.id] ?? 0) + (eyeRollOn ? math.sin(_playhead * 5) * 6 : 0);
 
+    final mIdx = (_mouthSlot[layer.id] ?? layer.emotion.index % 7).clamp(0, 6);
+    final bIdx = (_browSlot[layer.id] ?? 0).clamp(0, 6);
+
+    final customMouth = (rig != null && mIdx < rig.mouthVariants.length) ? rig.mouthVariants[mIdx] : null;
+    final customBrow = (rig != null && bIdx < rig.browVariants.length) ? rig.browVariants[bIdx] : null;
+
+    final sweatOp = (_sweatOpacity[layer.id] ?? (layer.emotion == EmotionPreset.sweating ? 0.85 : 0)).clamp(0.0, 1.0);
+    final tearOp = (_tearOpacity[layer.id] ?? (layer.emotion == EmotionPreset.crying ? 0.9 : 0)).clamp(0.0, 1.0);
+
+    // Unified rig anchor so head/eyes/mouth stay locked to body
     return Transform.translate(
       offset: Offset(bobX, bobY),
       child: Transform.rotate(
         angle: tilt,
         child: SizedBox(
-          width: 180,
-          height: 240,
+          width: 240,
+          height: 300,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -330,23 +379,104 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                   ),
                 ),
               for (final p in sorted)
-                if (p.imagePath != null && File(p.imagePath!).existsSync())
-                  if (!(p.id == 'eyes' && hideEyes))
+                if (p.imagePath != null && File(p.imagePath!).existsSync()) ...[
+                  if (p.id == 'eyes')
                     Positioned(
-                      left: 50 + p.dx,
-                      top: 30 + p.dy,
+                      left: 120 + p.dx - 40 + ex,
+                      top: 140 + p.dy - 40 + ey,
+                      child: Opacity(
+                        opacity: isClosedEyes ? 0.0 : 1.0,
+                        child: Transform.rotate(
+                          angle: p.rotation,
+                          child: Image.file(
+                            File(p.imagePath!),
+                            width: 80 * p.scale,
+                            height: 80 * p.scale,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (p.id == 'mouth')
+                    Positioned(
+                      left: 120 + p.dx - 40,
+                      top: 140 + p.dy - 40,
+                      child: Opacity(
+                        opacity: mouthClosedByTalk ? 0.0 : 1.0,
+                        child: Transform.rotate(
+                          angle: p.rotation,
+                          child: Image.file(
+                            File(customMouth != null && File(customMouth).existsSync() ? customMouth : p.imagePath!),
+                            width: 80 * p.scale,
+                            height: 80 * p.scale,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    Positioned(
+                      left: 120 + p.dx - 40,
+                      top: 140 + p.dy - 40,
                       child: Transform.rotate(
                         angle: p.rotation,
                         child: Image.file(
-                          File(p.id == 'mouth' && customMouth != null && File(customMouth).existsSync()
-                              ? customMouth
-                              : p.imagePath!),
+                          File(p.imagePath!),
                           width: 80 * p.scale,
                           height: 80 * p.scale,
                           fit: BoxFit.contain,
                         ),
                       ),
                     ),
+                ],
+              if (isClosedEyes)
+                const Positioned(
+                  left: 88,
+                  top: 78,
+                  child: Row(
+                    children: [
+                      SizedBox(width: 24, height: 3, child: ColoredBox(color: Colors.black87)),
+                      SizedBox(width: 16),
+                      SizedBox(width: 24, height: 3, child: ColoredBox(color: Colors.black87)),
+                    ],
+                  ),
+                ),
+              if (customBrow != null && File(customBrow).existsSync())
+                Positioned(
+                  left: 80,
+                  top: 56,
+                  child: Image.file(File(customBrow), width: 80, height: 28, fit: BoxFit.contain),
+                ),
+              if (sweatOp > 0.02)
+                Positioned(
+                  left: 148 + (_sweatX[layer.id] ?? 0),
+                  top: 58 + (_sweatY[layer.id] ?? 0),
+                  child: Opacity(
+                    opacity: sweatOp,
+                    child: Transform.scale(
+                      scale: (_sweatScale[layer.id] ?? 1.0).clamp(0.4, 2.5),
+                      child: const Icon(Icons.water_drop, color: Colors.lightBlueAccent, size: 22),
+                    ),
+                  ),
+                ),
+              if (tearOp > 0.02)
+                Positioned(
+                  left: 92 + (_tearX[layer.id] ?? 0),
+                  top: 94 + (_tearY[layer.id] ?? 0),
+                  child: Opacity(
+                    opacity: tearOp,
+                    child: Transform.scale(
+                      scale: (_tearScale[layer.id] ?? 1.0).clamp(0.4, 2.5),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.water_drop, color: Colors.cyanAccent, size: 16),
+                          SizedBox(width: 30),
+                          Icon(Icons.water_drop, color: Colors.cyanAccent, size: 16),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -415,16 +545,9 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
       );
     }
 
-    if (layer.blur > 0) {
-      content = ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(sigmaX: layer.blur, sigmaY: layer.blur),
-        child: content,
-      );
-    }
-
     return Positioned(
-      left: 160 + layer.x,
-      top: 60 + layer.y,
+      left: 120 + layer.x,
+      top: 10 + layer.y,
       child: GestureDetector(
         onTap: () => setState(() => _selectedId = layer.id),
         onPanUpdate: layer.isLocked
@@ -453,6 +576,16 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
   }
 
   Widget _buildInspector(SceneLayer? sel) {
+    CharacterRig? rig;
+    if (sel != null && sel.category == AssetCategory.character) {
+      for (final c in _characters) {
+        if (c.id == sel.characterId) {
+          rig = c;
+          break;
+        }
+      }
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -463,30 +596,67 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
             children: [
               ChoiceChip(label: const Text('Move/Scale'), selected: _inspectorTab == 0, onSelected: (_) => setState(() => _inspectorTab = 0)),
               const SizedBox(width: 6),
-              ChoiceChip(label: const Text('Shadow & Rim'), selected: _inspectorTab == 1, onSelected: (_) => setState(() => _inspectorTab = 1)),
+              ChoiceChip(label: const Text('Face/Eyes/FX'), selected: _inspectorTab == 1, onSelected: (_) => setState(() => _inspectorTab = 1)),
               const SizedBox(width: 6),
-              ChoiceChip(label: const Text('Emotion/Act'), selected: _inspectorTab == 2, onSelected: (_) => setState(() => _inspectorTab = 2)),
+              ChoiceChip(label: const Text('Shadow/Rim'), selected: _inspectorTab == 2, onSelected: (_) => setState(() => _inspectorTab = 2)),
               const SizedBox(width: 6),
               ChoiceChip(label: const Text('Camera/BG'), selected: _inspectorTab == 3, onSelected: (_) => setState(() => _inspectorTab = 3)),
             ],
           ),
         ),
         if (_inspectorTab == 0 && sel != null)
-          SingleChildScrollView(
+
+                  SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: [
                 Text('X:${sel.x.toInt()}'),
-                SizedBox(width: 90, child: Slider(min: -260, max: 260, value: sel.x.clamp(-260, 260), onChanged: (v) => setState(() => sel.x = v))),
+                SizedBox(
+                  width: 85,
+                  child: Slider(
+                    min: -260,
+                    max: 260,
+                    value: sel.x.clamp(-260, 260),
+                    onChanged: (v) => setState(() => sel.x = v),
+                  ),
+                ),
                 Text('Y:${sel.y.toInt()}'),
-                SizedBox(width: 90, child: Slider(min: -160, max: 180, value: sel.y.clamp(-160, 180), onChanged: (v) => setState(() => sel.y = v))),
+                SizedBox(
+                  width: 85,
+                  child: Slider(
+                    min: -160,
+                    max: 180,
+                    value: sel.y.clamp(-160, 180),
+                    onChanged: (v) => setState(() => sel.y = v),
+                  ),
+                ),
                 Text('Size:${sel.scale.toStringAsFixed(1)}'),
-                SizedBox(width: 90, child: Slider(min: 0.3, max: 2.5, value: sel.scale.clamp(0.3, 2.5), onChanged: (v) => setState(() => sel.scale = v))),
-                FilterChip(label: const Text('Flip'), selected: sel.flipX, onSelected: (v) => setState(() => sel.flipX = v)),
+                SizedBox(
+                  width: 85,
+                  child: Slider(
+                    min: 0.3,
+                    max: 2.5,
+                    value: sel.scale.clamp(0.3, 2.5),
+                    onChanged: (v) => setState(() => sel.scale = v),
+                  ),
+                ),
+                FilterChip(
+                  label: const Text('Flip'),
+                  selected: sel.flipX,
+                  onSelected: (v) => setState(() => sel.flipX = v),
+                ),
                 const SizedBox(width: 6),
                 Text('Op:${(sel.opacity * 100).toInt()}%'),
-                SizedBox(width: 80, child: Slider(min: 0.1, max: 1.0, value: sel.opacity.clamp(0.1, 1.0), onChanged: (v) => setState(() => sel.opacity = v))),
+                SizedBox(
+                  width: 80,
+                  child: Slider(
+                    min: 0.1,
+                    max: 1.0,
+                    value: sel.opacity.clamp(0.1, 1.0),
+                    onChanged: (v) => setState(() => sel.opacity = v),
+                  ),
+                ),
               ],
             ),
           ),
@@ -496,12 +666,148 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: [
-                FilterChip(label: const Text('Shadow'), selected: sel.shadowEnabled, onSelected: (v) => setState(() => sel.shadowEnabled = v)),
-                SizedBox(width: 80, child: Slider(min: -60, max: 60, value: sel.shadowOffsetX.clamp(-60, 60), onChanged: (v) => setState(() => sel.shadowOffsetX = v))),
-                SizedBox(width: 80, child: Slider(min: -40, max: 80, value: sel.shadowOffsetY.clamp(-40, 80), onChanged: (v) => setState(() => sel.shadowOffsetY = v))),
-                SizedBox(width: 75, child: Slider(min: 0, max: 1, value: sel.shadowOpacity.clamp(0, 1), onChanged: (v) => setState(() => sel.shadowOpacity = v))),
-                FilterChip(label: const Text('Rim'), selected: sel.rimLightEnabled, onSelected: (v) => setState(() => sel.rimLightEnabled = v)),
-                SizedBox(width: 75, child: Slider(min: 0, max: 1, value: sel.rimIntensity.clamp(0, 1), onChanged: (v) => setState(() => sel.rimIntensity = v))),
+                DropdownButton<int>(
+                  value: _mouthSlot[sel.id] ?? 0,
+                  items: List.generate(
+                    7,
+                    (i) => DropdownMenuItem(value: i, child: Text('Mouth ${i + 1}')),
+                  ),
+                  onChanged: (v) => setState(() => _mouthSlot[sel.id] = v ?? 0),
+                ),
+                if (rig != null)
+                  IconButton(
+                    icon: const Icon(Icons.add_photo_alternate),
+                    tooltip: 'Set Mouth PNG',
+                    onPressed: () => _pickFaceSlotImage(
+                      rig!,
+                      isMouth: true,
+                      index: _mouthSlot[sel.id] ?? 0,
+                    ),
+                  ),
+                DropdownButton<int>(
+                  value: _browSlot[sel.id] ?? 0,
+                  items: List.generate(
+                    7,
+                    (i) => DropdownMenuItem(value: i, child: Text('Brow ${i + 1}')),
+                  ),
+                  onChanged: (v) => setState(() => _browSlot[sel.id] = v ?? 0),
+                ),
+                if (rig != null)
+                  IconButton(
+                    icon: const Icon(Icons.face),
+                    tooltip: 'Set Eyebrow PNG',
+                    onPressed: () => _pickFaceSlotImage(
+                      rig!,
+                      isMouth: false,
+                      index: _browSlot[sel.id] ?? 0,
+                    ),
+                  ),
+                FilterChip(
+                  label: const Text('Eyes Closed'),
+                  selected: _eyesClosed[sel.id] ?? false,
+                  onSelected: (v) => setState(() => _eyesClosed[sel.id] = v),
+                ),
+                const SizedBox(width: 4),
+                FilterChip(
+                  label: const Text('Eye Roll'),
+                  selected: _eyeRoll[sel.id] ?? false,
+                  onSelected: (v) => setState(() => _eyeRoll[sel.id] = v),
+                ),
+                const Text(' EyeX:'),
+                SizedBox(
+                  width: 70,
+                  child: Slider(
+                    min: -18,
+                    max: 18,
+                    value: (_eyeBallX[sel.id] ?? 0).clamp(-18, 18),
+                    onChanged: (v) => setState(() => _eyeBallX[sel.id] = v),
+                  ),
+                ),
+                const Text('EyeY:'),
+                SizedBox(
+                  width: 70,
+                  child: Slider(
+                    min: -14,
+                    max: 14,
+                    value: (_eyeBallY[sel.id] ?? 0).clamp(-14, 14),
+                    onChanged: (v) => setState(() => _eyeBallY[sel.id] = v),
+                  ),
+                ),
+                const Text(' Sweat:'),
+                SizedBox(
+                  width: 70,
+                  child: Slider(
+                    min: 0,
+                    max: 1,
+                    value: (_sweatOpacity[sel.id] ?? 0).clamp(0, 1),
+                    onChanged: (v) => setState(() => _sweatOpacity[sel.id] = v),
+                  ),
+                ),
+                const Text(' Tear:'),
+                SizedBox(
+                  width: 70,
+                  child: Slider(
+                    min: 0,
+                    max: 1,
+                    value: (_tearOpacity[sel.id] ?? 0).clamp(0, 1),
+                    onChanged: (v) => setState(() => _tearOpacity[sel.id] = v),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_inspectorTab == 2 && sel != null)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                FilterChip(
+                  label: const Text('Shadow'),
+                  selected: sel.shadowEnabled,
+                  onSelected: (v) => setState(() => sel.shadowEnabled = v),
+                ),
+                SizedBox(
+                  width: 75,
+                  child: Slider(
+                    min: -60,
+                    max: 60,
+                    value: sel.shadowOffsetX.clamp(-60, 60),
+                    onChanged: (v) => setState(() => sel.shadowOffsetX = v),
+                  ),
+                ),
+                SizedBox(
+                  width: 75,
+                  child: Slider(
+                    min: -40,
+                    max: 80,
+                    value: sel.shadowOffsetY.clamp(-40, 80),
+                    onChanged: (v) => setState(() => sel.shadowOffsetY = v),
+                  ),
+                ),
+                SizedBox(
+                  width: 75,
+                  child: Slider(
+                    min: 0,
+                    max: 1,
+                    value: sel.shadowOpacity.clamp(0, 1),
+                    onChanged: (v) => setState(() => sel.shadowOpacity = v),
+                  ),
+                ),
+                FilterChip(
+                  label: const Text('Rim'),
+                  selected: sel.rimLightEnabled,
+                  onSelected: (v) => setState(() => sel.rimLightEnabled = v),
+                ),
+                SizedBox(
+                  width: 75,
+                  child: Slider(
+                    min: 0,
+                    max: 1,
+                    value: sel.rimIntensity.clamp(0, 1),
+                    onChanged: (v) => setState(() => sel.rimIntensity = v),
+                  ),
+                ),
                 for (final c in _rimPalette)
                   GestureDetector(
                     onTap: () => setState(() => sel.rimColorValue = c.value),
@@ -512,36 +818,15 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                       decoration: BoxDecoration(
                         color: c,
                         shape: BoxShape.circle,
-                        border: Border.all(color: sel.rimColorValue == c.value ? Colors.amber : Colors.white54, width: 2),
+                        border: Border.all(
+                          color: sel.rimColorValue == c.value
+                              ? Colors.amber
+                              : Colors.white54,
+                          width: 2,
+                        ),
                       ),
                     ),
                   ),
-              ],
-            ),
-          ),
-        if (_inspectorTab == 2 && sel != null)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                DropdownButton<ViewAngle>(
-                  value: sel.viewAngle,
-                  items: ViewAngle.values.map((v) => DropdownMenuItem(value: v, child: Text(v.name))).toList(),
-                  onChanged: (v) => setState(() => sel.viewAngle = v ?? ViewAngle.front),
-                ),
-                const SizedBox(width: 8),
-                DropdownButton<EmotionPreset>(
-                  value: sel.emotion,
-                  items: EmotionPreset.values.map((e) => DropdownMenuItem(value: e, child: Text(e.name))).toList(),
-                  onChanged: (v) => setState(() => sel.emotion = v ?? EmotionPreset.neutral),
-                ),
-                const SizedBox(width: 8),
-                DropdownButton<String>(
-                  value: sel.actionClip,
-                  items: _actionClips.map((a) => DropdownMenuItem(value: a, child: Text(a))).toList(),
-                  onChanged: (v) => setState(() => sel.actionClip = v ?? 'idle'),
-                ),
               ],
             ),
           ),
@@ -552,11 +837,35 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
             child: Row(
               children: [
                 const Text('Cam Z:'),
-                SizedBox(width: 90, child: Slider(min: 0.6, max: 2.5, value: _camZoom.clamp(0.6, 2.5), onChanged: (v) => setState(() => _camZoom = v))),
+                SizedBox(
+                  width: 85,
+                  child: Slider(
+                    min: 0.6,
+                    max: 2.5,
+                    value: _camZoom.clamp(0.6, 2.5),
+                    onChanged: (v) => setState(() => _camZoom = v),
+                  ),
+                ),
                 const Text('X:'),
-                SizedBox(width: 80, child: Slider(min: -180, max: 180, value: _camX.clamp(-180, 180), onChanged: (v) => setState(() => _camX = v))),
+                SizedBox(
+                  width: 75,
+                  child: Slider(
+                    min: -180,
+                    max: 180,
+                    value: _camX.clamp(-180, 180),
+                    onChanged: (v) => setState(() => _camX = v),
+                  ),
+                ),
                 const Text('Y:'),
-                SizedBox(width: 80, child: Slider(min: -120, max: 120, value: _camY.clamp(-120, 120), onChanged: (v) => setState(() => _camY = v))),
+                SizedBox(
+                  width: 75,
+                  child: Slider(
+                    min: -120,
+                    max: 120,
+                    value: _camY.clamp(-120, 120),
+                    onChanged: (v) => setState(() => _camY = v),
+                  ),
+                ),
                 DropdownButton<double>(
                   value: _durationSec,
                   items: const [
@@ -564,7 +873,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                     DropdownMenuItem(value: 300, child: Text('5m')),
                     DropdownMenuItem(value: 1200, child: Text('20m')),
                   ],
-                                    onChanged: (v) => setState(() => _durationSec = v ?? 60),
+                  onChanged: (v) => setState(() => _durationSec = v ?? 60),
                 ),
                 IconButton(
                   icon: const Icon(Icons.refresh),
@@ -636,8 +945,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                     fit: StackFit.expand,
                     children: [
                       Container(color: _bgColor),
-                      if (_bgImagePath != null &&
-                          File(_bgImagePath!).existsSync())
+                      if (_bgImagePath != null && File(_bgImagePath!).existsSync())
                         Image.file(File(_bgImagePath!), fit: BoxFit.cover),
                       for (final l in _layers) _buildLayerVisual(l),
                     ],
@@ -712,6 +1020,41 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
               ],
             ),
           ),
+          if (sel != null)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  DropdownButton<ViewAngle>(
+                    value: sel.viewAngle,
+                    items: ViewAngle.values
+                        .map((v) => DropdownMenuItem(value: v, child: Text(v.name)))
+                        .toList(),
+                    onChanged: (v) =>
+                        setState(() => sel.viewAngle = v ?? ViewAngle.front),
+                  ),
+                  const SizedBox(width: 6),
+                  DropdownButton<EmotionPreset>(
+                    value: sel.emotion,
+                    items: EmotionPreset.values
+                        .map((e) => DropdownMenuItem(value: e, child: Text(e.name)))
+                        .toList(),
+                    onChanged: (v) =>
+                        setState(() => sel.emotion = v ?? EmotionPreset.neutral),
+                  ),
+                  const SizedBox(width: 6),
+                  DropdownButton<String>(
+                    value: sel.actionClip,
+                    items: _actionClips
+                        .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+                        .toList(),
+                    onChanged: (v) =>
+                        setState(() => sel.actionClip = v ?? 'idle'),
+                  ),
+                ],
+              ),
+            ),
           _buildInspector(sel),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -791,7 +1134,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                     '${l.category.name} • ${l.actionClip} • ${l.emotion.name}',
                   ),
                   trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
+                                      mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
                         icon: Icon(

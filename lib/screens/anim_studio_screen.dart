@@ -25,6 +25,30 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
   final GlobalKey _stageKey = GlobalKey();
   final AudioPlayer _audioPlayer = AudioPlayer();
 
+  static const List<String> _actionClips = [
+    'idle',
+    'walk',
+    'run',
+    'talk',
+    'wave',
+    'blink',
+    'jump',
+    'sit',
+    'cry',
+    'laugh',
+    'shake',
+    'nod',
+  ];
+
+  static const List<Color> _rimPalette = [
+    Color(0xFFFFB74D),
+    Color(0xFF4FC3F7),
+    Color(0xFFFF5252),
+    Color(0xFF69F0AE),
+    Color(0xFFE040FB),
+    Colors.white,
+  ];
+
   List<CharacterRig> _characters = [];
   List<SceneLayer> _layers = [];
   List<List<SceneLayer>> _undoStack = [];
@@ -33,13 +57,17 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
   Color _bgColor = const Color(0xFF0E3B2E);
   String? _bgImagePath;
   double _playhead = 0;
+  double _durationSec = 60; // 60s (1m), 300s (5m), 1200s (20m)
   bool _isPlaying = false;
   Timer? _timer;
 
   double _camX = 0;
   double _camY = 0;
   double _camZoom = 1.0;
+  double _timelineZoom = 1.0;
   String _exportQuality = '2K';
+  int _inspectorTab = 0; // 0: Transform, 1: FX, 2: Anim, 3: Camera
+  int _trackFilter = 0; // 0: All, 1: Char, 2: BG/Obj, 3: Audio
 
   @override
   void initState() {
@@ -67,7 +95,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
 
   void _pushUndo() {
     _undoStack.add(_layers.map((e) => e.copyWith()).toList());
-    if (_undoStack.length > 25) _undoStack.removeAt(0);
+    if (_undoStack.length > 30) _undoStack.removeAt(0);
   }
 
   void _undo() {
@@ -99,7 +127,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
       if (!mounted) return;
       setState(() {
         _playhead += 0.05;
-        if (_playhead > 30) _playhead = 0;
+        if (_playhead > _durationSec) _playhead = 0;
       });
     });
   }
@@ -155,7 +183,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
         name: res!.files.single.name,
         mediaPath: path,
         startSec: _playhead,
-        endSec: _playhead + 20,
+        endSec: math.min(_durationSec, _playhead + 30),
       );
       setState(() {
         _layers.add(layer);
@@ -180,7 +208,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
       name: label,
       mediaPath: picked.path,
       startSec: _playhead,
-      endSec: _playhead + 12,
+      endSec: math.min(_durationSec, _playhead + 15),
       scale: cat == AssetCategory.vehicle ? 1.25 : 0.85,
     );
     setState(() {
@@ -197,7 +225,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
       name: rig.name,
       characterId: rig.id,
       startSec: _playhead,
-      endSec: _playhead + 15,
+      endSec: math.min(_durationSec, _playhead + 20),
     );
     setState(() {
       _layers.add(layer);
@@ -236,23 +264,57 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
     final sorted = [...parts]..sort((a, b) => a.zIndex.compareTo(b.zIndex));
 
     double bobY = 0;
+    double bobX = 0;
     double tilt = 0;
+    bool hideEyes = false;
     if (_isPlaying) {
       final t = _playhead * 8;
-      if (layer.actionClip == 'walk') {
-        bobY = math.sin(t) * 6;
-        tilt = math.cos(t) * 0.03;
-      } else if (layer.actionClip == 'talk') {
-        bobY = math.sin(t * 1.5).abs() * -3;
-      } else if (layer.actionClip == 'wave') {
-        tilt = math.sin(t) * 0.08;
+      switch (layer.actionClip) {
+        case 'walk':
+          bobY = math.sin(t) * 6;
+          tilt = math.cos(t) * 0.03;
+          break;
+        case 'run':
+          bobY = math.sin(t * 1.8) * 10;
+          tilt = math.cos(t * 1.8) * 0.07;
+          break;
+        case 'talk':
+          bobY = math.sin(t * 1.5).abs() * -3;
+          break;
+        case 'wave':
+          tilt = math.sin(t) * 0.09;
+          break;
+        case 'blink':
+          hideEyes = math.sin(t * 0.5) > 0.92;
+          break;
+        case 'jump':
+          bobY = -math.sin(t * 0.6).abs() * 26;
+          break;
+        case 'sit':
+          bobY = 18;
+          break;
+        case 'cry':
+          bobY = math.sin(t * 2) * 2;
+          break;
+        case 'laugh':
+          bobY = -math.sin(t * 2).abs() * 6;
+          break;
+        case 'shake':
+          bobX = math.sin(t * 3) * 6;
+          break;
+        case 'nod':
+          tilt = math.sin(t * 1.4) * 0.06;
+          break;
       }
     }
 
-    return Transform.rotate(
-      angle: tilt,
-      child: Transform.translate(
-        offset: Offset(0, bobY),
+    final mouthIdx = layer.emotion.index % (rig?.mouthVariants.length ?? 1);
+    final customMouth = (rig != null && rig.mouthVariants.isNotEmpty) ? rig.mouthVariants[mouthIdx] : null;
+
+    return Transform.translate(
+      offset: Offset(bobX, bobY),
+      child: Transform.rotate(
+        angle: tilt,
         child: SizedBox(
           width: 180,
           height: 240,
@@ -269,19 +331,22 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                 ),
               for (final p in sorted)
                 if (p.imagePath != null && File(p.imagePath!).existsSync())
-                  Positioned(
-                    left: 50 + p.dx,
-                    top: 30 + p.dy,
-                    child: Transform.rotate(
-                      angle: p.rotation,
-                      child: Image.file(
-                        File(p.imagePath!),
-                        width: 80 * p.scale,
-                        height: 80 * p.scale,
-                        fit: BoxFit.contain,
+                  if (!(p.id == 'eyes' && hideEyes))
+                    Positioned(
+                      left: 50 + p.dx,
+                      top: 30 + p.dy,
+                      child: Transform.rotate(
+                        angle: p.rotation,
+                        child: Image.file(
+                          File(p.id == 'mouth' && customMouth != null && File(customMouth).existsSync()
+                              ? customMouth
+                              : p.imagePath!),
+                          width: 80 * p.scale,
+                          height: 80 * p.scale,
+                          fit: BoxFit.contain,
+                        ),
                       ),
                     ),
-                  ),
             ],
           ),
         ),
@@ -295,58 +360,65 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
       return const SizedBox.shrink();
     }
 
-    Widget child;
+    Widget content;
     if (layer.category == AssetCategory.character) {
-      child = _buildCharacterWidget(layer);
+      content = _buildCharacterWidget(layer);
     } else if (layer.mediaPath != null && File(layer.mediaPath!).existsSync()) {
-      child = Image.file(
+      content = Image.file(
         File(layer.mediaPath!),
         width: layer.category == AssetCategory.vehicle ? 220 : 130,
         fit: BoxFit.contain,
       );
     } else {
-      child = Text(layer.name);
+      content = Text(layer.name);
     }
 
     if (layer.flipX) {
-      child = Transform(alignment: Alignment.center, transform: Matrix4.rotationY(math.pi), child: child);
+      content = Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.rotationY(math.pi),
+        child: content,
+      );
     }
 
     if (layer.shadowEnabled) {
-      child = Stack(
+      content = Stack(
         clipBehavior: Clip.none,
         children: [
           Transform.translate(
             offset: Offset(layer.shadowOffsetX, layer.shadowOffsetY),
             child: ColorFiltered(
-              colorFilter: ColorFilter.mode(Colors.black.withOpacity(layer.shadowOpacity), BlendMode.srcATop),
-              child: child,
+              colorFilter: ColorFilter.mode(
+                Colors.black.withOpacity(layer.shadowOpacity.clamp(0.0, 1.0)),
+                BlendMode.srcATop,
+              ),
+              child: content,
             ),
           ),
-          child,
+          content,
         ],
       );
     }
 
     if (layer.rimLightEnabled) {
-      child = Container(
+      content = Container(
         decoration: BoxDecoration(
           boxShadow: [
             BoxShadow(
-              color: Color(layer.rimColorValue).withOpacity(layer.rimIntensity),
-              blurRadius: 16,
+              color: Color(layer.rimColorValue).withOpacity(layer.rimIntensity.clamp(0.0, 1.0)),
+              blurRadius: 18,
               spreadRadius: 2,
             ),
           ],
         ),
-        child: child,
+        child: content,
       );
     }
 
     if (layer.blur > 0) {
-      child = ImageFiltered(
+      content = ImageFiltered(
         imageFilter: ui.ImageFilter.blur(sigmaX: layer.blur, sigmaY: layer.blur),
-        child: child,
+        child: content,
       );
     }
 
@@ -367,16 +439,145 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
         child: Opacity(
           opacity: layer.opacity.clamp(0.05, 1.0),
           child: Transform.scale(
-            scale: layer.scale,
+            scale: layer.scale.clamp(0.25, 3.0),
             child: Container(
               decoration: BoxDecoration(
                 border: _selectedId == layer.id ? Border.all(color: Colors.amber, width: 1.5) : null,
               ),
-              child: child,
+              child: content,
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildInspector(SceneLayer? sel) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            children: [
+              ChoiceChip(label: const Text('Move/Scale'), selected: _inspectorTab == 0, onSelected: (_) => setState(() => _inspectorTab = 0)),
+              const SizedBox(width: 6),
+              ChoiceChip(label: const Text('Shadow & Rim'), selected: _inspectorTab == 1, onSelected: (_) => setState(() => _inspectorTab = 1)),
+              const SizedBox(width: 6),
+              ChoiceChip(label: const Text('Emotion/Act'), selected: _inspectorTab == 2, onSelected: (_) => setState(() => _inspectorTab = 2)),
+              const SizedBox(width: 6),
+              ChoiceChip(label: const Text('Camera/BG'), selected: _inspectorTab == 3, onSelected: (_) => setState(() => _inspectorTab = 3)),
+            ],
+          ),
+        ),
+        if (_inspectorTab == 0 && sel != null)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                Text('X:${sel.x.toInt()}'),
+                SizedBox(width: 90, child: Slider(min: -260, max: 260, value: sel.x.clamp(-260, 260), onChanged: (v) => setState(() => sel.x = v))),
+                Text('Y:${sel.y.toInt()}'),
+                SizedBox(width: 90, child: Slider(min: -160, max: 180, value: sel.y.clamp(-160, 180), onChanged: (v) => setState(() => sel.y = v))),
+                Text('Size:${sel.scale.toStringAsFixed(1)}'),
+                SizedBox(width: 90, child: Slider(min: 0.3, max: 2.5, value: sel.scale.clamp(0.3, 2.5), onChanged: (v) => setState(() => sel.scale = v))),
+                FilterChip(label: const Text('Flip'), selected: sel.flipX, onSelected: (v) => setState(() => sel.flipX = v)),
+                const SizedBox(width: 6),
+                Text('Op:${(sel.opacity * 100).toInt()}%'),
+                SizedBox(width: 80, child: Slider(min: 0.1, max: 1.0, value: sel.opacity.clamp(0.1, 1.0), onChanged: (v) => setState(() => sel.opacity = v))),
+              ],
+            ),
+          ),
+        if (_inspectorTab == 1 && sel != null)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                FilterChip(label: const Text('Shadow'), selected: sel.shadowEnabled, onSelected: (v) => setState(() => sel.shadowEnabled = v)),
+                SizedBox(width: 80, child: Slider(min: -60, max: 60, value: sel.shadowOffsetX.clamp(-60, 60), onChanged: (v) => setState(() => sel.shadowOffsetX = v))),
+                SizedBox(width: 80, child: Slider(min: -40, max: 80, value: sel.shadowOffsetY.clamp(-40, 80), onChanged: (v) => setState(() => sel.shadowOffsetY = v))),
+                SizedBox(width: 75, child: Slider(min: 0, max: 1, value: sel.shadowOpacity.clamp(0, 1), onChanged: (v) => setState(() => sel.shadowOpacity = v))),
+                FilterChip(label: const Text('Rim'), selected: sel.rimLightEnabled, onSelected: (v) => setState(() => sel.rimLightEnabled = v)),
+                SizedBox(width: 75, child: Slider(min: 0, max: 1, value: sel.rimIntensity.clamp(0, 1), onChanged: (v) => setState(() => sel.rimIntensity = v))),
+                for (final c in _rimPalette)
+                  GestureDetector(
+                    onTap: () => setState(() => sel.rimColorValue = c.value),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: sel.rimColorValue == c.value ? Colors.amber : Colors.white54, width: 2),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (_inspectorTab == 2 && sel != null)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                DropdownButton<ViewAngle>(
+                  value: sel.viewAngle,
+                  items: ViewAngle.values.map((v) => DropdownMenuItem(value: v, child: Text(v.name))).toList(),
+                  onChanged: (v) => setState(() => sel.viewAngle = v ?? ViewAngle.front),
+                ),
+                const SizedBox(width: 8),
+                DropdownButton<EmotionPreset>(
+                  value: sel.emotion,
+                  items: EmotionPreset.values.map((e) => DropdownMenuItem(value: e, child: Text(e.name))).toList(),
+                  onChanged: (v) => setState(() => sel.emotion = v ?? EmotionPreset.neutral),
+                ),
+                const SizedBox(width: 8),
+                DropdownButton<String>(
+                  value: sel.actionClip,
+                  items: _actionClips.map((a) => DropdownMenuItem(value: a, child: Text(a))).toList(),
+                  onChanged: (v) => setState(() => sel.actionClip = v ?? 'idle'),
+                ),
+              ],
+            ),
+          ),
+        if (_inspectorTab == 3)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                const Text('Cam Z:'),
+                SizedBox(width: 90, child: Slider(min: 0.6, max: 2.5, value: _camZoom.clamp(0.6, 2.5), onChanged: (v) => setState(() => _camZoom = v))),
+                const Text('X:'),
+                SizedBox(width: 80, child: Slider(min: -180, max: 180, value: _camX.clamp(-180, 180), onChanged: (v) => setState(() => _camX = v))),
+                const Text('Y:'),
+                SizedBox(width: 80, child: Slider(min: -120, max: 120, value: _camY.clamp(-120, 120), onChanged: (v) => setState(() => _camY = v))),
+                DropdownButton<double>(
+                  value: _durationSec,
+                  items: const [
+                    DropdownMenuItem(value: 60, child: Text('1m')),
+                    DropdownMenuItem(value: 300, child: Text('5m')),
+                    DropdownMenuItem(value: 1200, child: Text('20m')),
+                  ],
+                                    onChanged: (v) => setState(() => _durationSec = v ?? 60),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => setState(() {
+                    _camX = 0;
+                    _camY = 0;
+                    _camZoom = 1.0;
+                  }),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
@@ -390,6 +591,16 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
   @override
   Widget build(BuildContext context) {
     final sel = _selected;
+    final filteredLayers = _layers.where((l) {
+      if (_trackFilter == 1) return l.category == AssetCategory.character;
+      if (_trackFilter == 2) {
+        return l.category != AssetCategory.character &&
+            l.category != AssetCategory.audio;
+      }
+      if (_trackFilter == 3) return l.category == AssetCategory.audio;
+      return true;
+    }).toList();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Animation Studio (16:9)'),
@@ -403,7 +614,10 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
             ],
             onChanged: (v) => setState(() => _exportQuality = v ?? '2K'),
           ),
-          IconButton(icon: const Icon(Icons.download), onPressed: _exportFrameAndShare),
+          IconButton(
+            icon: const Icon(Icons.download),
+            onPressed: _exportFrameAndShare,
+          ),
         ],
       ),
       body: Column(
@@ -422,7 +636,8 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                     fit: StackFit.expand,
                     children: [
                       Container(color: _bgColor),
-                      if (_bgImagePath != null && File(_bgImagePath!).existsSync())
+                      if (_bgImagePath != null &&
+                          File(_bgImagePath!).existsSync())
                         Image.file(File(_bgImagePath!), fit: BoxFit.cover),
                       for (final l in _layers) _buildLayerVisual(l),
                     ],
@@ -431,31 +646,31 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
               ),
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                IconButton(icon: const Icon(Icons.skip_previous), onPressed: () => setState(() => _playhead = 0)),
-                IconButton(
-                  icon: Icon(_isPlaying ? Icons.pause : Icons.play_arrow),
-                  onPressed: _togglePlay,
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.skip_previous),
+                onPressed: () => setState(() => _playhead = 0),
+              ),
+              IconButton(
+                icon: Icon(_isPlaying ? Icons.pause : Icons.play_arrow),
+                onPressed: _togglePlay,
+              ),
+              IconButton(icon: const Icon(Icons.undo), onPressed: _undo),
+              IconButton(
+                icon: const Icon(Icons.content_cut),
+                onPressed: _cutSelected,
+              ),
+              Expanded(
+                child: Slider(
+                  min: 0,
+                  max: _durationSec,
+                  value: _playhead.clamp(0, _durationSec),
+                  onChanged: (v) => setState(() => _playhead = v),
                 ),
-                IconButton(icon: const Icon(Icons.undo), onPressed: _undo),
-                IconButton(icon: const Icon(Icons.content_cut), onPressed: _cutSelected),
-                if (sel != null)
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () {
-                      _pushUndo();
-                      setState(() {
-                        _layers.removeWhere((l) => l.id == sel.id);
-                        _selectedId = null;
-                      });
-                    },
-                  ),
-                Text('  ${_playhead.toStringAsFixed(1)}s  '),
-              ],
-            ),
+              ),
+              Text('${_playhead.toStringAsFixed(1)}s  '),
+            ],
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -465,78 +680,102 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                 for (final rig in _characters)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: ActionChip(label: Text('+ ${rig.name}'), onPressed: () => _addCharacterToScene(rig)),
+                    child: ActionChip(
+                      label: Text('+ ${rig.name}'),
+                      onPressed: () => _addCharacterToScene(rig),
+                    ),
                   ),
-                ActionChip(label: const Text('+ BG'), onPressed: () => _addAsset(AssetCategory.background, 'BG')),
-                ActionChip(label: const Text('+ Prop'), onPressed: () => _addAsset(AssetCategory.prop, 'Prop')),
-                ActionChip(label: const Text('+ Animal'), onPressed: () => _addAsset(AssetCategory.animal, 'Animal')),
-                ActionChip(label: const Text('+ Bird'), onPressed: () => _addAsset(AssetCategory.bird, 'Bird')),
-                ActionChip(label: const Text('+ Vehicle'), onPressed: () => _addAsset(AssetCategory.vehicle, 'Vehicle')),
-                ActionChip(label: const Text('+ Audio'), onPressed: () => _addAsset(AssetCategory.audio, 'Audio')),
+                ActionChip(
+                  label: const Text('+ BG'),
+                  onPressed: () => _addAsset(AssetCategory.background, 'BG'),
+                ),
+                ActionChip(
+                  label: const Text('+ Prop'),
+                  onPressed: () => _addAsset(AssetCategory.prop, 'Prop'),
+                ),
+                ActionChip(
+                  label: const Text('+ Animal'),
+                  onPressed: () => _addAsset(AssetCategory.animal, 'Animal'),
+                ),
+                ActionChip(
+                  label: const Text('+ Bird'),
+                  onPressed: () => _addAsset(AssetCategory.bird, 'Bird'),
+                ),
+                ActionChip(
+                  label: const Text('+ Vehicle'),
+                  onPressed: () => _addAsset(AssetCategory.vehicle, 'Vehicle'),
+                ),
+                ActionChip(
+                  label: const Text('+ Audio'),
+                  onPressed: () => _addAsset(AssetCategory.audio, 'Audio'),
+                ),
               ],
             ),
           ),
-          if (sel != null)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  DropdownButton<ViewAngle>(
-                    value: sel.viewAngle,
-                    items: ViewAngle.values.map((v) => DropdownMenuItem(value: v, child: Text(v.name))).toList(),
-                    onChanged: (v) => setState(() => sel.viewAngle = v ?? ViewAngle.front),
+          _buildInspector(sel),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                ChoiceChip(
+                  label: const Text('All Tracks'),
+                  selected: _trackFilter == 0,
+                  onSelected: (_) => setState(() => _trackFilter = 0),
+                ),
+                const SizedBox(width: 6),
+                ChoiceChip(
+                  label: const Text('Characters'),
+                  selected: _trackFilter == 1,
+                  onSelected: (_) => setState(() => _trackFilter = 1),
+                ),
+                const SizedBox(width: 6),
+                ChoiceChip(
+                  label: const Text('BG / Objects'),
+                  selected: _trackFilter == 2,
+                  onSelected: (_) => setState(() => _trackFilter = 2),
+                ),
+                const SizedBox(width: 6),
+                ChoiceChip(
+                  label: const Text('Audio'),
+                  selected: _trackFilter == 3,
+                  onSelected: (_) => setState(() => _trackFilter = 3),
+                ),
+                const SizedBox(width: 10),
+                const Text('TL:'),
+                SizedBox(
+                  width: 75,
+                  child: Slider(
+                    min: 0.7,
+                    max: 2.0,
+                    value: _timelineZoom,
+                    onChanged: (v) => setState(() => _timelineZoom = v),
                   ),
-                  const SizedBox(width: 8),
-                  DropdownButton<String>(
-                    value: sel.actionClip,
-                    items: const ['idle', 'walk', 'talk', 'wave', 'blink']
-                        .map((a) => DropdownMenuItem(value: a, child: Text(a)))
-                        .toList(),
-                    onChanged: (v) => setState(() => sel.actionClip = v ?? 'idle'),
-                  ),
-                  FilterChip(
-                    label: const Text('Flip'),
-                    selected: sel.flipX,
-                    onSelected: (v) => setState(() => sel.flipX = v),
-                  ),
-                  const SizedBox(width: 6),
-                  FilterChip(
-                    label: const Text('Shadow'),
-                    selected: sel.shadowEnabled,
-                    onSelected: (v) => setState(() => sel.shadowEnabled = v),
-                  ),
-                  const SizedBox(width: 6),
-                  FilterChip(
-                    label: const Text('Rim Light'),
-                    selected: sel.rimLightEnabled,
-                    onSelected: (v) => setState(() => sel.rimLightEnabled = v),
-                  ),
-                  SizedBox(
-                    width: 110,
-                    child: Slider(
-                      value: _camZoom.clamp(0.6, 2.5),
-                      min: 0.6,
-                      max: 2.5,
-                      onChanged: (v) => setState(() => _camZoom = v),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
+          ),
           Expanded(
             child: ReorderableListView.builder(
-              itemCount: _layers.length,
+              itemCount: filteredLayers.length,
               onReorder: (oldIndex, newIndex) {
                 if (newIndex > oldIndex) newIndex--;
+                final item = filteredLayers[oldIndex];
+                final realOld = _layers.indexWhere((l) => l.id == item.id);
+                final target = newIndex < filteredLayers.length
+                    ? filteredLayers[newIndex]
+                    : null;
+                final realNew = target != null
+                    ? _layers.indexWhere((l) => l.id == target.id)
+                    : _layers.length;
                 _pushUndo();
                 setState(() {
-                  final item = _layers.removeAt(oldIndex);
-                  _layers.insert(newIndex, item);
+                  final moved = _layers.removeAt(realOld);
+                  _layers.insert(realNew.clamp(0, _layers.length), moved);
                 });
               },
               itemBuilder: (context, i) {
-                final l = _layers[i];
+                final l = filteredLayers[i];
                 return ListTile(
                   key: ValueKey(l.id),
                   dense: true,
@@ -545,11 +784,32 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                     icon: Icon(l.isLocked ? Icons.lock : Icons.lock_open),
                     onPressed: () => setState(() => l.isLocked = !l.isLocked),
                   ),
-                  title: Text('${l.name} (${l.startSec.toStringAsFixed(1)}s - ${l.endSec.toStringAsFixed(1)}s)'),
-                  subtitle: Text('${l.category.name} • ${l.actionClip}'),
-                  trailing: IconButton(
-                    icon: Icon(l.isHidden ? Icons.visibility_off : Icons.visibility),
-                    onPressed: () => setState(() => l.isHidden = !l.isHidden),
+                  title: Text(
+                    '${l.name} (${l.startSec.toStringAsFixed(1)}s - ${l.endSec.toStringAsFixed(1)}s)',
+                  ),
+                  subtitle: Text(
+                    '${l.category.name} • ${l.actionClip} • ${l.emotion.name}',
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: Icon(
+                          l.isHidden ? Icons.visibility_off : Icons.visibility,
+                        ),
+                        onPressed: () => setState(() => l.isHidden = !l.isHidden),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () {
+                          _pushUndo();
+                          setState(() {
+                            _layers.removeWhere((x) => x.id == l.id);
+                            if (_selectedId == l.id) _selectedId = null;
+                          });
+                        },
+                      ),
+                    ],
                   ),
                   onTap: () => setState(() => _selectedId = l.id),
                 );
@@ -561,4 +821,3 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
     );
   }
 }
-

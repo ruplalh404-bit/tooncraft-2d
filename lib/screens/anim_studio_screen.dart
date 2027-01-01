@@ -146,7 +146,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
         x: orig.x,
         y: orig.y,
         scale: orig.scale,
-        rotation: orig.rotation,
+        
         isHidden: orig.isHidden,
         isLocked: orig.isLocked,
       );

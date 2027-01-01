@@ -113,7 +113,161 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
     _undoStack.add(_layers.map((e) => e.copyWith()).toList());
     if (_undoStack.length > 30) _undoStack.removeAt(0);
   }
+  final Map<String, Map<int, Map<String, dynamic>>> _exprKeyframes = {};
 
+  void _splitSelectedLayer() {
+    final selId = _selectedId;
+    if (selId == null) return;
+    final idx = _layers.indexWhere((x) => x.id == selId);
+    if (idx == -1) return;
+
+    final orig = _layers[idx];
+    if (_playhead <= orig.startSec + 0.1 || _playhead >= orig.endSec - 0.1) {
+      return;
+    }
+
+    _pushUndo();
+    final splitAt = double.parse(_playhead.toStringAsFixed(2));
+    final oldEnd = orig.endSec;
+
+    setState(() {
+      orig.endSec = splitAt;
+      final copy = SceneLayer(
+        id: '${orig.id}_split_${DateTime.now().millisecondsSinceEpoch}',
+        category: orig.category,
+        name: '${orig.name} (part)',
+        characterId: orig.characterId,
+        mediaPath: orig.mediaPath,
+        viewAngle: orig.viewAngle,
+        emotion: orig.emotion,
+        actionClip: orig.actionClip,
+        startSec: splitAt,
+        endSec: oldEnd,
+        x: orig.x,
+        y: orig.y,
+        scale: orig.scale,
+        rotation: orig.rotation,
+        isHidden: orig.isHidden,
+        isLocked: orig.isLocked,
+      );
+      _layers.insert(idx + 1, copy);
+      _selectedId = copy.id;
+    });
+  }
+
+  void _saveExprKeyframeForSelected() {
+    final selId = _selectedId;
+    if (selId == null) return;
+    final idx = _layers.indexWhere((x) => x.id == selId);
+    if (idx == -1) return;
+    final layer = _layers[idx];
+
+    final keyMs = (_playhead * 1000).round();
+    final map = _exprKeyframes.putIfAbsent(selId, () => {});
+    map[keyMs] = {
+      'emotion': layer.emotion.index,
+      'mouth': _mouthSlot[selId] ?? (layer.emotion.index % 7),
+      'brow': _browSlot[selId] ?? 0,
+      'eyesClosed': _eyesClosed[selId] ?? false,
+    };
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Keyframe saved at ${_playhead.toStringAsFixed(1)}s'),
+        duration: const Duration(seconds: 1),
+      ),
+    );
+  }
+
+  void _applyKeyframesAtPlayhead(SceneLayer layer) {
+    final map = _exprKeyframes[layer.id];
+    if (map == null || map.isEmpty) return;
+
+    final nowMs = (_playhead * 1000).round();
+    final keys = map.keys.toList()..sort();
+
+    int? activeKey;
+    for (final k in keys) {
+      if (k <= nowMs) {
+        activeKey = k;
+      } else {
+        break;
+      }
+    }
+    if (activeKey == null) return;
+
+    final data = map[activeKey]!;
+    final eIdx = (data['emotion'] as int?) ?? layer.emotion.index;
+    if (eIdx >= 0 && eIdx < EmotionPreset.values.length) {
+      layer.emotion = EmotionPreset.values[eIdx];
+    }
+    if (data['mouth'] != null) _mouthSlot[layer.id] = data['mouth'] as int;
+    if (data['brow'] != null) _browSlot[layer.id] = data['brow'] as int;
+    if (data['eyesClosed'] != null) {
+      _eyesClosed[layer.id] = data['eyesClosed'] as bool;
+    }
+  }
+
+  Widget _buildClipTrimBar(SceneLayer l) {
+    final maxDur = (_durationSec > 0 ? _durationSec : 60.0);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      color: Colors.black26,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${l.name}: ${l.startSec.toStringAsFixed(1)}s → ${l.endSec.toStringAsFixed(1)}s',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _splitSelectedLayer,
+                icon: const Icon(Icons.content_cut, size: 16),
+                label: const Text('Split'),
+              ),
+              TextButton.icon(
+                onPressed: _saveExprKeyframeForSelected,
+                icon: const Icon(Icons.add_reaction_outlined, size: 16),
+                label: const Text('+Key'),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              const Text('Start', style: TextStyle(fontSize: 11)),
+              Expanded(
+                child: Slider(
+                  min: 0,
+                  max: (l.endSec - 0.2).clamp(0.2, maxDur),
+                  value: l.startSec.clamp(0, (l.endSec - 0.2).clamp(0, maxDur)),
+                  onChanged: l.isLocked
+                      ? null
+                      : (v) => setState(() => l.startSec = v),
+                ),
+              ),
+              const Text('End', style: TextStyle(fontSize: 11)),
+              Expanded(
+                child: Slider(
+                  min: (l.startSec + 0.2).clamp(0.2, maxDur),
+                  max: maxDur,
+                  value: l.endSec.clamp((l.startSec + 0.2).clamp(0.2, maxDur), maxDur),
+                  onChanged: l.isLocked
+                      ? null
+                      : (v) => setState(() => l.endSec = v),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+  
   void _undo() {
     if (_undoStack.isEmpty) return;
     setState(() {
@@ -354,6 +508,7 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
         sway = math.sin(_playhead * 3) * 0.03;
       }
     }
+    _applyKeyframesAtPlayhead(layer);
     
     final isClosedEyes = (_eyesClosed[layer.id] ?? false) || blinkClosed;
     final eyeRollOn = (_eyeRoll[layer.id] ?? false) && _isPlaying;
@@ -1109,6 +1264,8 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
               ],
             ),
           ),
+                  if (_selected != null) _buildClipTrimBar(_selected!),
+          
           Expanded(
             child: ReorderableListView.builder(
               itemCount: filteredLayers.length,

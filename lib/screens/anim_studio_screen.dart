@@ -344,7 +344,17 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
           break;
       }
     }
-
+    double sway = 0;
+    if (_isPlaying) {
+      if (layer.actionClip == 'run') {
+        sway = math.sin(_playhead * 12) * 0.14;
+      } else if (layer.actionClip == 'walk') {
+        sway = math.sin(_playhead * 8) * 0.08;
+      } else {
+        sway = math.sin(_playhead * 3) * 0.03;
+      }
+    }
+    
     final isClosedEyes = (_eyesClosed[layer.id] ?? false) || blinkClosed;
     final eyeRollOn = (_eyeRoll[layer.id] ?? false) && _isPlaying;
     final ex = (_eyeBallX[layer.id] ?? 0) + (eyeRollOn ? math.cos(_playhead * 5) * 6 : 0);
@@ -419,7 +429,8 @@ class _AnimStudioScreenState extends State<AnimStudioScreen> {
                       left: 120 + p.dx - 40,
                       top: 140 + p.dy - 40,
                       child: Transform.rotate(
-                        angle: p.rotation,
+                                                angle: p.rotation + ((p.id == 'hair_back' || p.id == 'dupatta') ? sway : 0),
+                        
                         child: Image.file(
                           File(p.imagePath!),
                           width: 80 * p.scale,

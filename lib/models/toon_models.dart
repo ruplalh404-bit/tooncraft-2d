@@ -111,6 +111,9 @@ class CharacterRig {
           BodyPart(id: 'arm_r', name: 'Right Arm', dx: 48, dy: -5, zIndex: 4),
           BodyPart(id: 'leg_l', name: 'Left Leg', dx: -20, dy: 65, zIndex: 1),
           BodyPart(id: 'leg_r', name: 'Right Leg', dx: 20, dy: 65, zIndex: 1),
+                BodyPart(id: 'hair_back', name: 'Back Hair', dx: 0, dy: -55, zIndex: 0),
+          BodyPart(id: 'dupatta', name: 'Dupatta / Shawl', dx: 0, dy: 15, zIndex: 1),
+      
         ];
 
     return CharacterRig(
